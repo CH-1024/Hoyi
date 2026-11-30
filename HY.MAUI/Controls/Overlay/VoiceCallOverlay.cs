@@ -1,4 +1,5 @@
-﻿using HY.MAUI.Services;
+﻿using HY.MAUI.Interfaces;
+using HY.MAUI.Services;
 using Microsoft.Maui;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Graphics;
@@ -12,13 +13,13 @@ namespace HY.MAUI.Controls;
 
 public sealed class VoiceCallOverlay : BaseOverlay
 {
-    private readonly CallService _callService;
+    private readonly ICallService _callService;
     private readonly VoiceCallElement _element;
     private readonly IDispatcherTimer _timer;
 
     private bool _timerRunning;
 
-    public VoiceCallOverlay(Window window, CallService callService) : base(window)
+    public VoiceCallOverlay(Window window, ICallService callService) : base(window)
     {
         _callService = callService;
         _element = new VoiceCallElement(this, callService);
@@ -96,7 +97,7 @@ public sealed class VoiceCallOverlay : BaseOverlay
         private const float DefaultHeight = 50f;
 
         private readonly VoiceCallOverlay _owner;
-        private readonly CallService _callService;
+        private readonly ICallService _callService;
 
         public RectF Bounds { get; private set; }
 
@@ -106,7 +107,7 @@ public sealed class VoiceCallOverlay : BaseOverlay
         public float Width => DefaultWidth;
         public float Height => DefaultHeight;
 
-        public VoiceCallElement(VoiceCallOverlay owner, CallService callService)
+        public VoiceCallElement(VoiceCallOverlay owner, ICallService callService)
         {
             _owner = owner;
             _callService = callService;

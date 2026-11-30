@@ -13,7 +13,7 @@ using SIPSorcery.Net;
 
 namespace HY.MAUI.Services;
 
-public sealed class CallService
+public class CallService : ICallService
 {
     private sealed class CallSession
     {

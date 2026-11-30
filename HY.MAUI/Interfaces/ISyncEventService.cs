@@ -4,7 +4,7 @@ using System.Text;
 
 namespace HY.MAUI.Interfaces
 {
-    public interface ISyncEventSyncService
+    public interface ISyncEventService
     {
         Task<bool> InitCursorAsync();
         Task<bool> SyncAsync(CancellationToken cancellationToken = default);

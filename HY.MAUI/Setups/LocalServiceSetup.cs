@@ -19,8 +19,8 @@ namespace HY.MAUI.Setups
             services.AddSingleton<IGlobalCache, GlobalCache>();
             services.AddSingleton<IGlobalMapper, GlobalMapper>();
             services.AddSingleton<ILoginService, LoginService>();
-            services.AddSingleton<ISyncEventSyncService, SyncEventSyncService>();
-            services.AddSingleton<CallService>();
+            services.AddSingleton<ISyncEventService, SyncEventService>();
+            services.AddSingleton<ICallService, CallService>();
 
             services.AddSingleton<MessageSendQueue>();
             services.AddSingleton<MessageSendService>();

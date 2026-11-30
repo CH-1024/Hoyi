@@ -32,7 +32,7 @@ namespace HY.MAUI.PageModels.Login
         private readonly IAuthService _authService;
 
         private readonly ChatHubSignalR _chatHub;
-        private readonly ISyncEventSyncService _syncEventSyncService;
+        private readonly ISyncEventService _syncEventService;
 
         private readonly UserApi _userApi;
         private readonly ChatApi _chatApi;
@@ -65,7 +65,7 @@ namespace HY.MAUI.PageModels.Login
 
 
         public LoadingPageModel(IServiceProvider serviceProvider, IGlobalCache globalCache, IGlobalMapper globalMapper, ILoginService loginService, ITokenProvider tokenProvider,
-                                IAuthService authService, ChatHubSignalR chatHub, ISyncEventSyncService syncEventSyncService,
+                                IAuthService authService, ChatHubSignalR chatHub, ISyncEventService syncEventService,
                                 UserApi userApi, ChatApi chatApi, ContactApi contactApi, MessageApi messageApi, SyncApi syncApi,
                                 ChatStore chatStore, ContactStore contactStore, ContactRequestStore contactRequestStore, MessageStore messageStore,
                                 GlobalBinding globalBinding)
@@ -78,7 +78,7 @@ namespace HY.MAUI.PageModels.Login
             _authService = authService;
 
             _chatHub = chatHub;
-            _syncEventSyncService = syncEventSyncService;
+            _syncEventService = syncEventService;
 
             _userApi = userApi;
             _chatApi = chatApi;
@@ -155,7 +155,7 @@ namespace HY.MAUI.PageModels.Login
             _chatHub.OnReceiveCall_ChatHub += OnReceiveCall_ChatHub;
 
             LoadingMessage = "正在初始化同步游标";
-            if (!await _syncEventSyncService.InitCursorAsync())
+            if (!await _syncEventService.InitCursorAsync())
             {
                 _loginService.Logout();
                 _tokenProvider.Clear();
@@ -177,7 +177,7 @@ namespace HY.MAUI.PageModels.Login
             await LoadMessage();
 
             LoadingMessage = "正在同步数据";
-            if (!await _syncEventSyncService.SyncAsync())
+            if (!await _syncEventService.SyncAsync())
             {
                 _loginService.Logout();
                 _tokenProvider.Clear();
@@ -309,7 +309,7 @@ namespace HY.MAUI.PageModels.Login
 
         private async void ChatHub_OnReconnected_ChatHub(string? connectionId)
         {
-            await _syncEventSyncService.SyncAsync();
+            await _syncEventService.SyncAsync();
         }
 
         private void ChatHub_OnClosed_ChatHub(Exception? e)

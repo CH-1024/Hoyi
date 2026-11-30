@@ -27,7 +27,7 @@ namespace HY.MAUI.PageModels.Chat
     {
         private readonly IServiceProvider _serviceProvider;
 
-        private readonly CallService _callService;
+        private readonly ICallService _callService;
 
         IDispatcherTimer _timer;
 
@@ -75,7 +75,7 @@ namespace HY.MAUI.PageModels.Chat
         readonly object _remoteLock = new object();
 
 
-        public CallStartVideoPageModel(IServiceProvider serviceProvider, CallService callService)
+        public CallStartVideoPageModel(IServiceProvider serviceProvider, ICallService callService)
         {
             _serviceProvider = serviceProvider;
             _callService = callService;
@@ -173,7 +173,12 @@ namespace HY.MAUI.PageModels.Chat
 
         private void OnLocalVideoFrameReceived_WebRTC(uint durationMilliseconds, int width, int height, byte[] sample, VideoPixelFormatsEnum pixelFormat)
         {
-            var bgr = PixelConverter.I420toBGR(sample, width, height, out _);
+            byte[] bgr = pixelFormat switch
+            {
+                VideoPixelFormatsEnum.Bgr => sample,
+                VideoPixelFormatsEnum.I420 => PixelConverter.I420toBGR(sample, width, height, out _),
+                _ => throw new NotSupportedException($"不支持的本地视频格式：{pixelFormat}")
+            };
 
             int w = width;
             int h = height;
@@ -217,7 +222,12 @@ namespace HY.MAUI.PageModels.Chat
 
         private void OnRemoteVideoFrameReceived_WebRTC(byte[] sample, uint width, uint height, VideoPixelFormatsEnum pixelFormat)
         {
-            var bgr = sample;
+            byte[] bgr = pixelFormat switch
+            {
+                VideoPixelFormatsEnum.Bgr => sample,
+                VideoPixelFormatsEnum.I420 => PixelConverter.I420toBGR(sample, (int)width, (int)height, out _),
+                _ => throw new NotSupportedException($"不支持的远端视频格式：{pixelFormat}")
+            };
 
             int w = (int)width;
             int h = (int)height;

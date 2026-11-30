@@ -23,7 +23,7 @@ namespace HY.MAUI.PageModels.Chat
     {
         private readonly IServiceProvider _serviceProvider;
 
-        private readonly CallService _callService;
+        private readonly ICallService _callService;
 
         IDispatcherTimer _timer;
 
@@ -63,7 +63,7 @@ namespace HY.MAUI.PageModels.Chat
 
 
 
-        public CallStartVoicePageModel(IServiceProvider serviceProvider, CallService callService)
+        public CallStartVoicePageModel(IServiceProvider serviceProvider, ICallService callService)
         {
             _serviceProvider = serviceProvider;
             _callService = callService;

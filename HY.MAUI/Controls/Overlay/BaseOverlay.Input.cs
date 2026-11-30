@@ -240,13 +240,12 @@ public abstract partial class BaseOverlay
 
 #elif ANDROID
 
-    #region Android 输入
-
-
     private Android.Views.View? _androidTouchView;
 
     private bool _androidPointerCaptured;
     private bool _androidIsDragging;
+
+    #region Android 输入
 
     /// <summary>
     /// 订阅 Android 原生触摸事件。

@@ -1,4 +1,5 @@
 ﻿using HY.MAUI.Communication.RTC;
+using HY.MAUI.Interfaces;
 using HY.MAUI.Services;
 using Microsoft.Maui.Graphics.Platform;
 using SIPSorceryMedia.Abstractions;
@@ -13,7 +14,7 @@ namespace HY.MAUI.Controls
 {
     public sealed class VideoCallOverlay : BaseOverlay
     {
-        private readonly CallService _callService;
+        private readonly ICallService _callService;
         private readonly VideoCallElement _element;
         private readonly WebRTCService _webRTC;
 
@@ -27,7 +28,7 @@ namespace HY.MAUI.Controls
         private IImage? _remoteFrame;
         private IImage? _localFrame;
 
-        public VideoCallOverlay(Window window, CallService callService, WebRTCService webRTC) : base(window)
+        public VideoCallOverlay(Window window, ICallService callService, WebRTCService webRTC) : base(window)
         {
             _callService = callService;
             _element = new VideoCallElement(this, callService);
@@ -99,8 +100,8 @@ namespace HY.MAUI.Controls
                 // 本地摄像头目前输出 I420。
                 byte[] bgr = format switch
                 {
-                    VideoPixelFormatsEnum.I420 => PixelConverter.I420toBGR(sample, width, height, out _),
                     VideoPixelFormatsEnum.Bgr => sample,
+                    VideoPixelFormatsEnum.I420 => PixelConverter.I420toBGR(sample, width, height, out _),
                     _ => throw new NotSupportedException($"不支持的本地视频格式：{format}")
                 };
 
@@ -318,7 +319,7 @@ namespace HY.MAUI.Controls
             private const float LocalHeight = 50f;
 
             private readonly VideoCallOverlay _owner;
-            private readonly CallService _callService;
+            private readonly ICallService _callService;
 
             public RectF Bounds { get; private set; }
 
@@ -328,7 +329,7 @@ namespace HY.MAUI.Controls
             public float Width => DefaultWidth;
             public float Height => DefaultHeight;
 
-            public VideoCallElement(VideoCallOverlay owner, CallService callService)
+            public VideoCallElement(VideoCallOverlay owner, ICallService callService)
             {
                 _owner = owner;
                 _callService = callService;

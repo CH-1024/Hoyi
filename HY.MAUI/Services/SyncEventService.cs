@@ -13,7 +13,7 @@ namespace HY.MAUI.Services
     /// Replays the durable per-user event stream. A page cursor is persisted only after
     /// the required snapshots and all events in that page have been applied successfully.
     /// </summary>
-    public class SyncEventSyncService : ISyncEventSyncService
+    public class SyncEventService : ISyncEventService
     {
         private const int PageSize = 100;
 
@@ -36,7 +36,7 @@ namespace HY.MAUI.Services
 
         private readonly SemaphoreSlim _syncLock = new(1, 1);
 
-        public SyncEventSyncService(GlobalBinding globalBinding, IGlobalCache globalCache, IGlobalMapper globalMapper, ILoginService loginService, 
+        public SyncEventService(GlobalBinding globalBinding, IGlobalCache globalCache, IGlobalMapper globalMapper, ILoginService loginService, 
                                     SyncApi syncApi, UserApi userApi, ContactApi contactApi, ChatApi chatApi, /*SyncCursorStore cursorStore, 
 */                                  ChatStore chatStore, ContactStore contactStore, ContactRequestStore contactRequestStore, MessageStore messageStore)
         {
@@ -193,7 +193,7 @@ namespace HY.MAUI.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"SyncEventSyncService: {ex}");
+                Debug.WriteLine($"SyncEventService: {ex}");
                 return false;
             }
             finally
