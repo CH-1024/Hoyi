@@ -19,73 +19,159 @@ public abstract partial class BaseOverlay
 
     private FrameworkElement? _windowsSurface;
 
+    // 真正负责捕获鼠标的父容器。
+    private FrameworkElement? _windowsCaptureSurface;
+
+    private Pointer? _windowsCapturedPointer;
+
+    private IOverlayElement? _windowsPressedElement;
+
+    private bool _windowsMovedBeyondThreshold;
+
     #region Windows 输入
 
     partial void OnAttachPlatformInput()
     {
-        Tapped += OnWindowOverlayTapped;
-
         _windowsSurface = GraphicsView;
 
         if (_windowsSurface == null)
             return;
 
+        // GraphicsView 的父容器是 WindowRootViewContainer。
+        _windowsCaptureSurface = _windowsSurface.Parent as FrameworkElement;
+
+        if (_windowsCaptureSurface == null)
+        {
+            _windowsSurface = null;
+            return;
+        }
+
+        // 按下事件仍然由 GraphicsView 接收。
         _windowsSurface.PointerPressed += OnPointerPressed;
-        _windowsSurface.PointerMoved += OnPointerMoved;
-        _windowsSurface.PointerReleased += OnPointerReleased;
-        _windowsSurface.PointerCaptureLost += OnPointerCaptureLost;
+
+        // 后续事件交给不会动态改变 IsHitTestVisible 的父容器。
+        _windowsCaptureSurface.PointerMoved += OnPointerMoved;
+        _windowsCaptureSurface.PointerReleased += OnPointerReleased;
+        _windowsCaptureSurface.PointerCaptureLost += OnPointerCaptureLost;
     }
 
     private void OnPointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        if (_windowsSurface == null)
+        if (_windowsSurface == null || _windowsCaptureSurface == null || _windowsCapturedPointer != null)
             return;
 
         var position = e.GetCurrentPoint(_windowsSurface).Position;
-
         var point = new Point(position.X, position.Y);
 
-        if (!BeginPointer(point))
+        // 记录点击目标。
+        _windowsPressedElement = FindElementAt(point, OverlayInteraction.Tap);
+
+        // 检查是否支持拖动。
+        bool canDrag = BeginPointer(point);
+
+        // 既不能点击也不能拖动，不拦截。
+        if (!canDrag && _windowsPressedElement == null)
             return;
 
-        _windowsSurface.CapturePointer(e.Pointer);
+        // 在父容器上捕获鼠标。
+        if (!_windowsCaptureSurface.CapturePointer(e.Pointer))
+        {
+            _windowsPressedElement = null;
+            EndPointer();
+            return;
+        }
+
+        _windowsCapturedPointer = e.Pointer;
+        _windowsMovedBeyondThreshold = false;
+
+        e.Handled = true;
     }
 
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_windowsSurface == null)
+        if (_windowsSurface == null || _windowsCapturedPointer == null || _windowsCapturedPointer.PointerId != e.Pointer.PointerId)
             return;
 
         var position = e.GetCurrentPoint(_windowsSurface).Position;
+        var point = new Point(position.X, position.Y);
 
-        MovePointer(new Point(position.X, position.Y), (float)_windowsSurface.ActualWidth, (float)_windowsSurface.ActualHeight, suppressTapOnDrag: true);
+        float dx = (float)(point.X - _dragStartPoint.X);
+        float dy = (float)(point.Y - _dragStartPoint.Y);
+
+        // 判断是否已经超过拖动阈值。
+        if (!_windowsMovedBeyondThreshold && dx * dx + dy * dy >= DragThreshold * DragThreshold)
+        {
+            _windowsMovedBeyondThreshold = true;
+        }
+
+        // 只有支持拖动的元素才更新位置。
+        if (_dragElement != null)
+        {
+            MovePointer(point, (float)_windowsSurface.ActualWidth, (float)_windowsSurface.ActualHeight, suppressTapOnDrag: false);
+        }
+
+        e.Handled = true;
     }
 
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
+        if (_windowsCapturedPointer == null || _windowsCapturedPointer.PointerId != e.Pointer.PointerId || _windowsSurface == null)
+            return;
+
+        var position = e.GetCurrentPoint(_windowsSurface).Position;
+        var point = new Point(position.X, position.Y);
+
+        bool shouldTap = !_windowsMovedBeyondThreshold && !_dragStarted && _windowsPressedElement != null && ReferenceEquals(FindElementAt(point, OverlayInteraction.Tap), _windowsPressedElement);
+
+        _windowsCapturedPointer = null;
+        _windowsPressedElement = null;
+        _windowsMovedBeyondThreshold = false;
+
         EndPointer();
 
-        _windowsSurface?.ReleasePointerCaptures();
+        e.Handled = true;
+
+        if (shouldTap)
+            RaiseTapAt(point);
     }
 
     private void OnPointerCaptureLost(object sender, PointerRoutedEventArgs e)
     {
+        if (_windowsCapturedPointer == null || _windowsCapturedPointer.PointerId != e.Pointer.PointerId)
+            return;
+
+        _windowsCapturedPointer = null;
+        _windowsPressedElement = null;
+        _windowsMovedBeyondThreshold = false;
+
         EndPointer();
     }
 
     partial void OnDetachPlatformInput()
     {
-        Tapped -= OnWindowOverlayTapped;
+        if (_windowsSurface != null)
+        {
+            _windowsSurface.PointerPressed -= OnPointerPressed;
+        }
 
-        if (_windowsSurface == null)
-            return;
+        if (_windowsCaptureSurface != null)
+        {
+            _windowsCaptureSurface.PointerMoved -= OnPointerMoved;
+            _windowsCaptureSurface.PointerReleased -= OnPointerReleased;
+            _windowsCaptureSurface.PointerCaptureLost -= OnPointerCaptureLost;
 
-        _windowsSurface.PointerPressed -= OnPointerPressed;
-        _windowsSurface.PointerMoved -= OnPointerMoved;
-        _windowsSurface.PointerReleased -= OnPointerReleased;
-        _windowsSurface.PointerCaptureLost -= OnPointerCaptureLost;
+            if (_windowsCapturedPointer != null)
+            {
+                _windowsCaptureSurface.ReleasePointerCapture(_windowsCapturedPointer);
+            }
+        }
+
+        _windowsCapturedPointer = null;
+        _windowsPressedElement = null;
+        _windowsMovedBeyondThreshold = false;
 
         _windowsSurface = null;
+        _windowsCaptureSurface = null;
 
         EndPointer();
     }
@@ -182,9 +268,7 @@ public abstract partial class BaseOverlay
             case UIGestureRecognizerState.Changed:
                 {
                     var location = gesture.LocationInView(_appleSurface);
-
                     MovePointer(new Point(location.X, location.Y), (float)_appleSurface.Bounds.Width, (float)_appleSurface.Bounds.Height, suppressTapOnDrag: false);
-
                     break;
                 }
 
@@ -263,19 +347,13 @@ public abstract partial class BaseOverlay
 
         _androidTouchView.Touch += OnAndroidTouch;
 
-        Debug.WriteLine(
-            $"[Overlay.Android] Touch attached. " +
-            $"Width={_androidTouchView.Width}, " +
-            $"Height={_androidTouchView.Height}, " +
-            $"Density={Density}");
+        Debug.WriteLine($"[Overlay.Android] Touch attached. Width={_androidTouchView.Width}, Height={_androidTouchView.Height}, Density={Density}");
     }
 
     /// <summary>
     /// Android 原生触摸处理。
     /// </summary>
-    private void OnAndroidTouch(
-        object? sender,
-        Android.Views.View.TouchEventArgs e)
+    private void OnAndroidTouch(object? sender, Android.Views.View.TouchEventArgs e)
     {
         var motion = e.Event;
 
@@ -286,9 +364,7 @@ public abstract partial class BaseOverlay
 
         // 重要：转换成 MAUI 使用的逻辑坐标（DP）。
         // 与 WindowOverlay 内部的 RawX/RawY 坐标转换保持一致。
-        var point = new Point(
-            motion.RawX / density,
-            motion.RawY / density);
+        var point = new Point(motion.RawX / density, motion.RawY / density);
 
         switch (motion.ActionMasked)
         {
@@ -297,18 +373,14 @@ public abstract partial class BaseOverlay
                     _androidIsDragging = false;
 
                     // 判断触摸位置是否命中 Overlay 元素。
-                    _androidPointerCaptured =
-                        WindowElements.Any(x => x.Contains(point));
+                    _androidPointerCaptured = WindowElements.Any(x => x.Contains(point));
 
                     if (_androidPointerCaptured)
                     {
                         BeginPointer(point);
                     }
 
-                    Debug.WriteLine(
-                        $"[Overlay.Android] DOWN: " +
-                        $"X={point.X:F1}, Y={point.Y:F1}, " +
-                        $"Hit={_androidPointerCaptured}");
+                    Debug.WriteLine($"[Overlay.Android] DOWN: X={point.X:F1}, Y={point.Y:F1}, Hit={_androidPointerCaptured}");
 
                     break;
                 }
@@ -326,27 +398,18 @@ public abstract partial class BaseOverlay
                     float dy = (float)(point.Y - _dragStartPoint.Y);
 
                     // 过滤手指轻微抖动。
-                    if (!_androidIsDragging &&
-                        dx * dx + dy * dy <
-                        DragThreshold * DragThreshold)
+                    if (!_androidIsDragging && dx * dx + dy * dy < DragThreshold * DragThreshold)
                     {
                         break;
                     }
 
                     _androidIsDragging = true;
 
-                    if (_androidTouchView == null)
-                        break;
+                    if (_androidTouchView == null) break;
 
-                    MovePointer(
-                        point,
-                        _androidTouchView.Width / density,
-                        _androidTouchView.Height / density,
-                        suppressTapOnDrag: false);
+                    MovePointer(point, _androidTouchView.Width / density, _androidTouchView.Height / density, suppressTapOnDrag: false);
 
-                    Debug.WriteLine(
-                        $"[Overlay.Android] MOVE: " +
-                        $"X={point.X:F1}, Y={point.Y:F1}");
+                    Debug.WriteLine($"[Overlay.Android] MOVE: X={point.X:F1}, Y={point.Y:F1}");
 
                     break;
                 }
@@ -360,8 +423,7 @@ public abstract partial class BaseOverlay
                         {
                             RaiseTapAt(point);
 
-                            Debug.WriteLine(
-                                "[Overlay.Android] TAP");
+                            Debug.WriteLine("[Overlay.Android] TAP");
                         }
 
                         EndPointer();
@@ -404,7 +466,8 @@ public abstract partial class BaseOverlay
 
         _androidPointerCaptured = false;
         _androidIsDragging = false;
-    }    
+    }
+
     #endregion
 
 #else
@@ -412,12 +475,12 @@ public abstract partial class BaseOverlay
 // 其他平台暂时使用 WindowOverlay 自带的点击事件。
 partial void OnAttachPlatformInput()
 {
-    Tapped += OnWindowOverlayTapped;
+    Tapped += OnOverlayTapped;
 }
 
 partial void OnDetachPlatformInput()
 {
-    Tapped -= OnWindowOverlayTapped;
+    Tapped -= OnOverlayTapped;
     EndPointer();
 }
 

@@ -153,23 +153,17 @@ public abstract partial class BaseOverlay : WindowOverlay
     #region 点击事件
 
     /// <summary>
-    /// 由平台输入层调用，统一处理点击。
+    /// WindowOverlay.Tapped 的平台。
     /// </summary>
-    private void RaiseElementTapped(IOverlayElement? element)
+    private void OnOverlayTapped(object? sender, WindowOverlayTappedEventArgs e)
     {
-        if (element == null)
-            return;
-
-        if (!HasInteraction(element, OverlayInteraction.Tap))
-            return;
-
-        ElementTapped?.Invoke(this, new OverlayTappedEventArgs(element));
+        RaiseTapAt(e.Point);
     }
 
     /// <summary>
-    /// Windows、Android 等使用 WindowOverlay.Tapped 的平台。
+    /// 根据平台点击坐标查找元素并统一触发点击事件。
     /// </summary>
-    private void OnWindowOverlayTapped(object? sender, WindowOverlayTappedEventArgs e)
+    private void RaiseTapAt(Point point)
     {
         if (_suppressNextTap)
         {
@@ -177,28 +171,12 @@ public abstract partial class BaseOverlay : WindowOverlay
             return;
         }
 
-        // 优先处理后注册的元素，方便按钮覆盖在背景元素之上。
-        foreach (var item in _elements.AsEnumerable().Reverse())
-        {
-            if ((item.Interaction & OverlayInteraction.Tap) == 0)
-                continue;
-
-            if (!e.WindowOverlayElements.Contains(item.Element))
-                continue;
-
-            RaiseElementTapped(item.Element);
-            return;
-        }
-    }
-
-    /// <summary>
-    /// Mac、iOS 原生点击手势使用。
-    /// </summary>
-    private void RaiseTapAt(Point point)
-    {
         var element = FindElementAt(point, OverlayInteraction.Tap);
 
-        RaiseElementTapped(element);
+        if (element == null)
+            return;
+
+        ElementTapped?.Invoke(this, new OverlayTappedEventArgs(element));
     }
 
     #endregion
