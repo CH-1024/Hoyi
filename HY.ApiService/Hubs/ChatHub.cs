@@ -85,10 +85,10 @@ namespace HY.ApiService.Hubs
             var isCalling = await _redisCallService.IsUserPlatformCalling(userId, platform);
             if (isCalling)
             {
-                var callDto = await _redisCallService.AbnormalCall(userId!);
+                var call = await _redisCallService.AbnormalCall(userId!);
 
                 // 通知接收方
-                await _chatNotificationService.AbnormalCallNotify(callDto!, userId);
+                await _chatNotificationService.AbnormalCallNotify(call!, userId);
             }
 
             await base.OnDisconnectedAsync(exception);

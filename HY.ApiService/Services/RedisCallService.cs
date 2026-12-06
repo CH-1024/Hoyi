@@ -98,11 +98,11 @@ namespace HY.ApiService.Services
                 return false;
             }
 
-            var callDto = await GetCallInfo(callId);
+            var call = await GetCallInfo(callId);
 
-            return callDto!.CallState == CallStatus.Calling &&
-                   callDto!.CallState == CallStatus.Accepted &&
-                   callDto!.CallState == CallStatus.Connected;
+            return call!.CallState == CallStatus.Calling &&
+                   call!.CallState == CallStatus.Accepted &&
+                   call!.CallState == CallStatus.Connected;
         }
 
         public async Task<bool> IsUserPlatformCalling(long userId, int platform)
@@ -113,13 +113,13 @@ namespace HY.ApiService.Services
                 return false;
             }
 
-            var callDto = await GetCallInfo(callId);
-            if ((callDto!.CallerId == userId && callDto!.CallerPlatform == platform) || 
-                (callDto!.CalleeId == userId && callDto!.CalleePlatform == platform))
+            var call = await GetCallInfo(callId);
+            if ((call!.CallerId == userId && call!.CallerPlatform == platform) || 
+                (call!.CalleeId == userId && call!.CalleePlatform == platform))
             {
-                return callDto.CallState == CallStatus.Calling ||
-                       callDto.CallState == CallStatus.Accepted ||
-                       callDto.CallState == CallStatus.Connected;
+                return call.CallState == CallStatus.Calling ||
+                       call.CallState == CallStatus.Accepted ||
+                       call.CallState == CallStatus.Connected;
             }
 
             return false;
@@ -132,7 +132,7 @@ namespace HY.ApiService.Services
         {
             var sec = _configuration.GetSection("Expire")?.GetValue<double>("Call") ?? 30;
 
-            var callDto = new CallInfo
+            var call = new CallInfo
             {
                 CallId = Guid.NewGuid().ToString("N"),
 
@@ -151,21 +151,21 @@ namespace HY.ApiService.Services
                 //StartAt = ,
             };
 
-            var callKey = CallKey(callDto.CallId);
-            var callerKey = UserKey(callDto.CallerId);
-            var calleeKey = UserKey(callDto.CalleeId);
-            var expireKey = ExpireKey(callDto.CallId);
+            var callKey = CallKey(call.CallId);
+            var callerKey = UserKey(call.CallerId);
+            var calleeKey = UserKey(call.CalleeId);
+            var expireKey = ExpireKey(call.CallId);
 
             var entries = new HashEntry[]
             {
-                new("CallType", callDto.CallType.ToString()),
-                new("CallerId", callDto.CallerId),
-                new("CallerPlatform", callDto.CallerPlatform),
-                new("CalleeId", callDto.CalleeId),
-                new("CalleePlatform", callDto.CalleePlatform),
-                new("CallState", callDto.CallState.ToString()),
-                new("CreateAt", callDto.CreateAt.ToString("O")),
-                new("ExpiresAt", callDto.ExpiryAt.ToString("O")),
+                new("CallType", call.CallType.ToString()),
+                new("CallerId", call.CallerId),
+                new("CallerPlatform", call.CallerPlatform),
+                new("CalleeId", call.CalleeId),
+                new("CalleePlatform", call.CalleePlatform),
+                new("CallState", call.CallState.ToString()),
+                new("CreateAt", call.CreateAt.ToString("O")),
+                new("ExpiresAt", call.ExpiryAt.ToString("O")),
                 //new("StartAt", ),
             };
 
@@ -179,22 +179,22 @@ namespace HY.ApiService.Services
             transaction.HashSetAsync(callKey, entries);
 
             // 建立用户 → CallId 索引
-            transaction.StringSetAsync(callerKey, callDto.CallId);
-            transaction.StringSetAsync(calleeKey, callDto.CallId);
+            transaction.StringSetAsync(callerKey, call.CallId);
+            transaction.StringSetAsync(calleeKey, call.CallId);
 
             // 建立过期索引
-            transaction.StringSetAsync(expireKey, callDto.CallId);
+            transaction.StringSetAsync(expireKey, call.CallId);
 
             // 设置过期时间
-            transaction.KeyExpireAsync(callKey,   callDto.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
-            transaction.KeyExpireAsync(callerKey, callDto.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
-            transaction.KeyExpireAsync(calleeKey, callDto.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
-            transaction.KeyExpireAsync(expireKey, callDto.ExpiryAt);    // ExpireKey 负责触发 expired
+            transaction.KeyExpireAsync(callKey,   call.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
+            transaction.KeyExpireAsync(callerKey, call.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
+            transaction.KeyExpireAsync(calleeKey, call.ExpiryAt.AddSeconds(10));  // 在 ExpireKey 过期后10秒自动清理
+            transaction.KeyExpireAsync(expireKey, call.ExpiryAt);    // ExpireKey 负责触发 expired
 
             if (!await transaction.ExecuteAsync())
                 return null;
 
-            return callDto;
+            return call;
         }
 
         public async Task<CallInfo?> AcceptCall(string callId, long calleeId, int calleePlatform)
@@ -205,11 +205,11 @@ namespace HY.ApiService.Services
                 return null;
 
             // calleeId 必须匹配
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null || callDto.CalleeId != calleeId)
+            var call = await GetCallInfo(callId);
+            if (call == null || call.CalleeId != calleeId)
                 return null;
 
-            if (callDto.CallState == CallStatus.Accepted)
+            if (call.CallState == CallStatus.Accepted)
                 return null;
 
             var callKey = CallKey(callId);
@@ -225,11 +225,11 @@ namespace HY.ApiService.Services
             if (!await _redis.HashSetAsync(callKey, entries))
                 return null;
 
-            callDto.CalleePlatform = calleePlatform;
-            callDto.CallState = CallStatus.Accepted;
-            callDto.StartAt = utc;
+            call.CalleePlatform = calleePlatform;
+            call.CallState = CallStatus.Accepted;
+            call.StartAt = utc;
 
-            return callDto;
+            return call;
         }
 
         public async Task<CallInfo?> CancelCall(string callId, long callerId)
@@ -240,11 +240,11 @@ namespace HY.ApiService.Services
                 return null;
 
             // callerId 必须匹配
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null || callDto.CallerId != callerId)
+            var call = await GetCallInfo(callId);
+            if (call == null || call.CallerId != callerId)
                 return null;
 
-            if (callDto.CallState == CallStatus.Cancelled)
+            if (call.CallState == CallStatus.Cancelled)
                 return null;
 
             var callKey = CallKey(callId);
@@ -252,12 +252,12 @@ namespace HY.ApiService.Services
             if (!await _redis.HashSetAsync(callKey, new HashEntry("CallState", CallStatus.Cancelled.ToString())))
                 return null;
 
-            callDto.CallState = CallStatus.Cancelled;
+            call.CallState = CallStatus.Cancelled;
 
             if (!await EndCall(callId))
                 return null;
 
-            return callDto;
+            return call;
         }
 
         public async Task<CallInfo?> RejectCall(string callId, long calleeId, int calleePlatform)
@@ -268,11 +268,11 @@ namespace HY.ApiService.Services
                 return null;
 
             // calleeId 必须匹配
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null || callDto.CalleeId != calleeId)
+            var call = await GetCallInfo(callId);
+            if (call == null || call.CalleeId != calleeId)
                 return null;
 
-            if (callDto.CallState == CallStatus.Rejected)
+            if (call.CallState == CallStatus.Rejected)
                 return null;
 
             var callKey = CallKey(callId);
@@ -286,13 +286,13 @@ namespace HY.ApiService.Services
             if (!await _redis.HashSetAsync(callKey, entries))
                 return null;
 
-            callDto.CalleePlatform = calleePlatform;
-            callDto.CallState = CallStatus.Rejected;
+            call.CalleePlatform = calleePlatform;
+            call.CallState = CallStatus.Rejected;
 
             if (!await EndCall(callId))
                 return null;
 
-            return callDto;
+            return call;
         }
 
         public async Task<CallInfo?> HangUpCall(string callId, long userId)
@@ -303,11 +303,11 @@ namespace HY.ApiService.Services
                 return null;
 
             // callerId/calleeId 必须匹配
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null || (callDto.CallerId != userId && callDto.CalleeId != userId))
+            var call = await GetCallInfo(callId);
+            if (call == null || (call.CallerId != userId && call.CalleeId != userId))
                 return null;
 
-            if (callDto.CallState == CallStatus.Ended)
+            if (call.CallState == CallStatus.Ended)
                 return null;
 
             var callKey = CallKey(callId);
@@ -315,12 +315,12 @@ namespace HY.ApiService.Services
             if(!await _redis.HashSetAsync(callKey, new HashEntry("CallState", CallStatus.Ended.ToString())))
                 return null;
 
-            callDto.CallState = CallStatus.Ended;
+            call.CallState = CallStatus.Ended;
 
             if (!await EndCall(callId))
                 return null;
 
-            return callDto;
+            return call;
         }
 
         public async Task<CallInfo?> CallConnected(string callId, long userId)
@@ -331,22 +331,22 @@ namespace HY.ApiService.Services
                 return null;
 
             // callerId/calleeId 必须匹配
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null || (callDto.CallerId != userId && callDto.CalleeId != userId))
+            var call = await GetCallInfo(callId);
+            if (call == null || (call.CallerId != userId && call.CalleeId != userId))
                 return null;
 
-            if (callDto.CallState == CallStatus.Connected)
+            if (call.CallState == CallStatus.Connected)
                 return null;
 
             var transaction = _redis.CreateTransaction();
 
             // 删除过期索引
-            transaction.KeyDeleteAsync(ExpireKey(callDto.CallId));
+            transaction.KeyDeleteAsync(ExpireKey(call.CallId));
 
             // 取消过期时间
-            transaction.KeyPersistAsync(CallKey(callDto.CallId));
-            transaction.KeyPersistAsync(UserKey(callDto.CallerId));
-            transaction.KeyPersistAsync(UserKey(callDto.CalleeId));
+            transaction.KeyPersistAsync(CallKey(call.CallId));
+            transaction.KeyPersistAsync(UserKey(call.CallerId));
+            transaction.KeyPersistAsync(UserKey(call.CalleeId));
 
             if (!await transaction.ExecuteAsync())
                 return null;
@@ -356,9 +356,9 @@ namespace HY.ApiService.Services
             if (!await _redis.HashSetAsync(callKey, new HashEntry("CallState", CallStatus.Connected.ToString())))
                 return null;
 
-            callDto.CallState = CallStatus.Connected;
+            call.CallState = CallStatus.Connected;
 
-            return callDto;
+            return call;
         }
 
         // 不对外公开，仅 OnDisconnectedAsync 调用
@@ -368,11 +368,11 @@ namespace HY.ApiService.Services
 
             var callKey = CallKey(callId!);
 
-            var callDto = await GetCallInfo(callId!);
-            if (callDto == null)
+            var call = await GetCallInfo(callId!);
+            if (call == null)
                 return null;
 
-            if (callDto.CallState == CallStatus.Abnormal)
+            if (call.CallState == CallStatus.Abnormal)
                 return null;
 
             if (!await _redis.HashSetAsync(callKey, new HashEntry("CallState", CallStatus.Abnormal.ToString())))
@@ -381,7 +381,7 @@ namespace HY.ApiService.Services
             if (!await EndCall(callId!))
                 return null;
 
-            return callDto;
+            return call;
         }
 
         // 不对外公开，仅 RedisTimeoutService 调用
@@ -389,22 +389,22 @@ namespace HY.ApiService.Services
         {
             var callKey = CallKey(callId);
 
-            var callDto = await GetCallInfo(callId);
-            if (callDto == null)
+            var call = await GetCallInfo(callId);
+            if (call == null)
                 return null;
 
-            if (callDto.CallState == CallStatus.Expired)
+            if (call.CallState == CallStatus.Expired)
                 return null;
 
             if (!await _redis.HashSetAsync(callKey, new HashEntry("CallState", CallStatus.Expired.ToString())))
                 return null;
 
-            callDto.CallState = CallStatus.Expired;
+            call.CallState = CallStatus.Expired;
 
             if (!await EndCall(callId))
                 return null;
 
-            return callDto;
+            return call;
         }
 
         

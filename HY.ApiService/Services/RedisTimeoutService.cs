@@ -74,9 +74,9 @@ namespace HY.ApiService.Services
                 var _chatNotificationService = scope.ServiceProvider.GetRequiredService<IChatNotificationService>();
 
                 // 使用 Scoped 的 _redisCallService
-                var callDto = await _redisCallService.ExpiryCall(callId);
+                var call = await _redisCallService.ExpiryCall(callId);
 
-                await _chatNotificationService.ExpiryCallNotify(callDto!);
+                await _chatNotificationService.ExpiryCallNotify(call!);
             }
         }
     }

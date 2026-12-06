@@ -78,20 +78,20 @@ namespace HY.ApiService.Controllers
                 return Ok(new Response(false, "对方不在线"));
             }
 
-            var callDto = await _redisCallService.CreateCall(callType, callerId, callerPlatform, calleeId);
-            if (callDto == null)
+            var call = await _redisCallService.CreateCall(callType, callerId, callerPlatform, calleeId);
+            if (call == null)
             {
                 return Ok(new Response(false, "创建通话失败"));
             }
 
             // 通知接收方
-            await _chatNotificationService.CreateCallNotify(callDto);
+            await _chatNotificationService.CreateCallNotify(call);
 
             return Ok(new Response(true)
             {
                 Data = new Dictionary<string, object?>
                 {
-                    { "CallId",  callDto.CallId},
+                    { "CallId",  call.CallId},
                 }
             });
         }
@@ -103,14 +103,14 @@ namespace HY.ApiService.Controllers
             var calleeId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
             var calleePlatform = int.Parse(User.FindFirst("DevicePlatform")!.Value);
 
-            var callDto = await _redisCallService.AcceptCall(callId, calleeId, calleePlatform);
-            if (callDto == null)
+            var call = await _redisCallService.AcceptCall(callId, calleeId, calleePlatform);
+            if (call == null)
             {
                 return Ok(new Response(false, "接听通话失败"));
             }
 
             // 通知接收方
-            await _chatNotificationService.AcceptCallNotify(callDto!);
+            await _chatNotificationService.AcceptCallNotify(call!);
 
             return Ok(new Response(true));
         }
@@ -122,8 +122,8 @@ namespace HY.ApiService.Controllers
             var callerId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
             var callerPlatform = int.Parse(User.FindFirst("DevicePlatform")!.Value);
 
-            var callDto = await _redisCallService.CancelCall(callId, callerId);
-            if (callDto == null)
+            var call = await _redisCallService.CancelCall(callId, callerId);
+            if (call == null)
             {
                 return Ok(new Response(false, "取消通话失败"));
             }
@@ -131,9 +131,9 @@ namespace HY.ApiService.Controllers
             var messageDto = new MessageDto
             {
                 Chat_Type = ChatType.Private,
-                Sender_Id = callDto.CallerId,
-                Target_Id = callDto.CalleeId,
-                Message_Type = callDto.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
+                Sender_Id = call.CallerId,
+                Target_Id = call.CalleeId,
+                Message_Type = call.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
                 Content = null,
                 Extra = JsonSerializer.Serialize(new Dictionary<string, object?>
                 {
@@ -155,7 +155,7 @@ namespace HY.ApiService.Controllers
             await _chatNotificationService.SendCallMessageNotify(messageDto);
 
             // 通知接收方
-            await _chatNotificationService.CancelCallNotify(callDto!);
+            await _chatNotificationService.CancelCallNotify(call!);
 
             return Ok(new Response(true));
         }
@@ -167,8 +167,8 @@ namespace HY.ApiService.Controllers
             var calleeId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
             var calleePlatform = int.Parse(User.FindFirst("DevicePlatform")!.Value);
 
-            var callDto = await _redisCallService.RejectCall(callId, calleeId, calleePlatform);
-            if (callDto == null)
+            var call = await _redisCallService.RejectCall(callId, calleeId, calleePlatform);
+            if (call == null)
             {
                 return Ok(new Response(false, "拒绝通话失败"));
             }
@@ -176,9 +176,9 @@ namespace HY.ApiService.Controllers
             var messageDto = new MessageDto
             {
                 Chat_Type = ChatType.Private,
-                Sender_Id = callDto.CallerId,
+                Sender_Id = call.CallerId,
                 Target_Id = calleeId,
-                Message_Type = callDto.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
+                Message_Type = call.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
                 Content = null,
                 Extra = JsonSerializer.Serialize(new Dictionary<string, object?>
                 {
@@ -200,7 +200,7 @@ namespace HY.ApiService.Controllers
             await _chatNotificationService.SendCallMessageNotify(messageDto);
 
             // 通知接收方
-            await _chatNotificationService.RejectCallNotify(callDto!);
+            await _chatNotificationService.RejectCallNotify(call!);
 
             return Ok(new Response(true));
         }
@@ -211,8 +211,8 @@ namespace HY.ApiService.Controllers
         {
             var userId = long.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
 
-            var callDto = await _redisCallService.HangUpCall(callId, userId);
-            if (callDto == null)
+            var call = await _redisCallService.HangUpCall(callId, userId);
+            if (call == null)
             {
                 return Ok(new Response(false, "挂断通话失败"));
             }
@@ -220,15 +220,15 @@ namespace HY.ApiService.Controllers
             var messageDto = new MessageDto
             {
                 Chat_Type = ChatType.Private,
-                Sender_Id = callDto.CallerId,
-                Target_Id = callDto.CalleeId,
-                Message_Type = callDto.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
+                Sender_Id = call.CallerId,
+                Target_Id = call.CalleeId,
+                Message_Type = call.CallType == CallType.Video ? MessageType.VideoCall : MessageType.VoiceCall,
                 Content = null,
                 Extra = JsonSerializer.Serialize(new Dictionary<string, object?>
                 {
                     {"CallId", callId },
                     { "CallStatus", (int)CallStatus.Ended },
-                    { "Duration", (DateTime.UtcNow - callDto.StartAt!.Value).TotalSeconds }
+                    { "Duration", (DateTime.UtcNow - call.StartAt!.Value).TotalSeconds }
                 }),
                 Message_Status = MessageStatus.Sented,
                 Created_At = DateTime.UtcNow
@@ -244,7 +244,7 @@ namespace HY.ApiService.Controllers
             await _chatNotificationService.SendCallMessageNotify(messageDto);
 
             // 通知接收方
-            await _chatNotificationService.HangUpCallNotify(callDto!, userId);
+            await _chatNotificationService.HangUpCallNotify(call!, userId);
 
             return Ok(new Response(true));
         }

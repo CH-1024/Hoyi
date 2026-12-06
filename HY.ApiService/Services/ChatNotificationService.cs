@@ -25,13 +25,13 @@ namespace HY.ApiService.Services
         Task RecallMessageNotify(MessageDto messageDto, int platform);
         Task DeleteMessageNotify(long currentUserId, MessageDto messageDto, int platform);
 
-        Task CreateCallNotify(CallInfo callDto);
-        Task CancelCallNotify(CallInfo callDto);
-        Task AcceptCallNotify(CallInfo callDto);
-        Task RejectCallNotify(CallInfo callDto);
-        Task AbnormalCallNotify(CallInfo callDto, long currentUserId);
-        Task HangUpCallNotify(CallInfo callDto, long currentUserId);
-        Task ExpiryCallNotify(CallInfo callDto);
+        Task CreateCallNotify(CallInfo call);
+        Task CancelCallNotify(CallInfo call);
+        Task AcceptCallNotify(CallInfo call);
+        Task RejectCallNotify(CallInfo call);
+        Task AbnormalCallNotify(CallInfo call, long currentUserId);
+        Task HangUpCallNotify(CallInfo call, long currentUserId);
+        Task ExpiryCallNotify(CallInfo call);
         Task SendCallMessageNotify(MessageDto messageDto);
 
         Task RequestContactNotify(RequestContactReturn result, int platform);
@@ -447,16 +447,16 @@ namespace HY.ApiService.Services
         }
 
 
-        public async Task CreateCallNotify(CallInfo callDto)
+        public async Task CreateCallNotify(CallInfo call)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var expiry = callDto.ExpiryAt;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var expiry = call.ExpiryAt;
 
             var parallelOptions = new ParallelOptions
             {
@@ -487,18 +487,18 @@ namespace HY.ApiService.Services
             #endregion
         }
 
-        public async Task AcceptCallNotify(CallInfo callDto)
+        public async Task AcceptCallNotify(CallInfo call)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var calleePlatform = callDto.CalleePlatform;
-            var expiry = callDto.ExpiryAt;
-            var start = callDto.StartAt!.Value;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var calleePlatform = call.CalleePlatform;
+            var expiry = call.ExpiryAt;
+            var start = call.StartAt!.Value;
 
 
             var parallelOptions = new ParallelOptions
@@ -536,17 +536,17 @@ namespace HY.ApiService.Services
             #endregion
         }
 
-        public async Task CancelCallNotify(CallInfo callDto)
+        public async Task CancelCallNotify(CallInfo call)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var create = callDto.CreateAt;
-            var expiry = callDto.ExpiryAt;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var create = call.CreateAt;
+            var expiry = call.ExpiryAt;
 
 
             var parallelOptions = new ParallelOptions
@@ -572,18 +572,18 @@ namespace HY.ApiService.Services
             #endregion
         }
 
-        public async Task RejectCallNotify(CallInfo callDto)
+        public async Task RejectCallNotify(CallInfo call)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var calleePlatform = callDto.CalleePlatform;
-            var create = callDto.CreateAt;
-            var expiry = callDto.ExpiryAt;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var calleePlatform = call.CalleePlatform;
+            var create = call.CreateAt;
+            var expiry = call.ExpiryAt;
 
 
             var parallelOptions = new ParallelOptions
@@ -614,19 +614,19 @@ namespace HY.ApiService.Services
             #endregion
         }
 
-        public async Task HangUpCallNotify(CallInfo callDto, long currentUserId)
+        public async Task HangUpCallNotify(CallInfo call, long currentUserId)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var calleePlatform = callDto.CalleePlatform;
-            var create = callDto.CreateAt;
-            var expiry = callDto.ExpiryAt;
-            var start = callDto.StartAt!.Value;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var calleePlatform = call.CalleePlatform;
+            var create = call.CreateAt;
+            var expiry = call.ExpiryAt;
+            var start = call.StartAt!.Value;
 
 
             var parallelOptions = new ParallelOptions
@@ -636,27 +636,27 @@ namespace HY.ApiService.Services
             };
 
             #region 通知对方在线设备
-            var userId = currentUserId == callDto.CallerId ? callDto.CalleeId : callDto.CallerId;
-            var userPlatform = currentUserId == callDto.CallerId ? callDto.CalleePlatform : callDto.CallerPlatform;
+            var userId = currentUserId == call.CallerId ? call.CalleeId : call.CallerId;
+            var userPlatform = currentUserId == call.CallerId ? call.CalleePlatform : call.CallerPlatform;
 
             var userConnectionId = await _redisConnectionService.GetConnectionIdAsync(userId, userPlatform);
             if (!string.IsNullOrEmpty(userConnectionId)) await _chatHub.Clients.Client(userConnectionId!).SendAsync("CallHangUp", callId, parallelOptions.CancellationToken);
             #endregion
         }
 
-        public async Task AbnormalCallNotify(CallInfo callDto, long currentUserId)
+        public async Task AbnormalCallNotify(CallInfo call, long currentUserId)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var calleePlatform = callDto.CalleePlatform;
-            var create = callDto.CreateAt;
-            var expiry = callDto.ExpiryAt;
-            var start = callDto.StartAt!.Value;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var calleePlatform = call.CalleePlatform;
+            var create = call.CreateAt;
+            var expiry = call.ExpiryAt;
+            var start = call.StartAt!.Value;
 
             var messageDto = new MessageDto
             {
@@ -692,26 +692,26 @@ namespace HY.ApiService.Services
             };
 
             #region 通知对方在线设备
-            var userId = currentUserId == callDto.CallerId ? callDto.CalleeId : callDto.CallerId;
-            var userPlatform = currentUserId == callDto.CallerId ? callDto.CalleePlatform : callDto.CallerPlatform;
+            var userId = currentUserId == call.CallerId ? call.CalleeId : call.CallerId;
+            var userPlatform = currentUserId == call.CallerId ? call.CalleePlatform : call.CallerPlatform;
 
             var userConnectionId = await _redisConnectionService.GetConnectionIdAsync(userId, userPlatform);
             if (!string.IsNullOrEmpty(userConnectionId)) await _chatHub.Clients.Client(userConnectionId!).SendAsync("CallAbnormal", callId, parallelOptions.CancellationToken);
             #endregion
         }
 
-        public async Task ExpiryCallNotify(CallInfo callDto)
+        public async Task ExpiryCallNotify(CallInfo call)
         {
-            if (callDto == null) return;
+            if (call == null) return;
 
-            var callId = callDto.CallId;
-            var callType = callDto.CallType;
-            var callerId = callDto.CallerId;
-            var callerPlatform = callDto.CallerPlatform;
-            var calleeId = callDto.CalleeId;
-            var calleePlatform = callDto.CalleePlatform;
-            var create = callDto.CreateAt;
-            var expiry = callDto.ExpiryAt;
+            var callId = call.CallId;
+            var callType = call.CallType;
+            var callerId = call.CallerId;
+            var callerPlatform = call.CallerPlatform;
+            var calleeId = call.CalleeId;
+            var calleePlatform = call.CalleePlatform;
+            var create = call.CreateAt;
+            var expiry = call.ExpiryAt;
 
             var messageDto = new MessageDto
             {
