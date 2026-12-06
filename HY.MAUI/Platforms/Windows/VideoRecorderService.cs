@@ -5,12 +5,14 @@ using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using Vpx.Net;
 using Windows.Devices.Enumeration;
 using Windows.Graphics.Imaging;
+using Windows.Media;
 using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
@@ -81,7 +83,13 @@ namespace HY.MAUI.Platforms.Windows
         {
             if (IsStarting)
             {
-                var decodedFrames = _videoEncoder.DecodeVideo(payload, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec) ?? [];
+                IEnumerable<VideoSample> decodedFrames;
+
+                //lock (_videoEncoder)
+                {
+                    decodedFrames = _videoEncoder.DecodeVideo(payload, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec) ?? [];
+                }
+
                 foreach (var decodedFrame in decodedFrames)
                 {
                     OnVideoSinkDecodedSample(decodedFrame.Sample, decodedFrame.Width, decodedFrame.Height, VideoPixelFormatsEnum.Bgr);
@@ -132,8 +140,19 @@ namespace HY.MAUI.Platforms.Windows
             };
             await _mediaCapture.InitializeAsync(settings);
 
-            // 配置视频帧读取器
+            // 2. 获取摄像头视频源
             var frameSource = _mediaCapture.FrameSources.Values.FirstOrDefault(source => source.Info.MediaStreamType == MediaStreamType.VideoRecord);
+
+            //// 3. 获取支持的 NV12 格式
+            //var supportedFormats = frameSource.SupportedFormats.Where(format => string.Equals(format.Subtype, MediaEncodingSubtypes.Nv12, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            //// 4. 选择最接近 360x360 分辨率和 30 FPS 的格式
+            //var selectedFormat = GetPrimaryFrameFormat(supportedFormats, 640, 360, 30);
+
+            //// 5. 设置摄像头采集分辨率
+            //await frameSource.SetFormatAsync(selectedFormat);
+
+            // 6. 配置视频帧读取器
             _frameReader = await _mediaCapture.CreateFrameReaderAsync(frameSource, MediaEncodingSubtypes.Nv12, new BitmapSize(320, 320));
             _frameReader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
             _frameReader.FrameArrived += FrameReader_FrameArrived;
@@ -178,90 +197,155 @@ namespace HY.MAUI.Platforms.Windows
 
 
 
+        private MediaFrameFormat? GetPrimaryFrameFormat(List<MediaFrameFormat> supportedFormats, int CaptureWidth, int CaptureHeight, int CaptureFrameRate)
+        {
+            return supportedFormats
+            .OrderBy(format =>
+            {
+                double aspectRatio = (double)format.VideoFormat.Width / format.VideoFormat.Height;
+
+                double targetAspectRatio = (double)CaptureWidth / CaptureHeight;
+
+                return Math.Abs(aspectRatio - targetAspectRatio);
+            })
+            .ThenBy(format => Math.Abs((long)format.VideoFormat.Width * format.VideoFormat.Height - (long)CaptureWidth * CaptureHeight))
+            .ThenBy(format =>
+            {
+                var rate = format.FrameRate;
+
+                double fps = rate.Denominator == 0 ? 0 : (double)rate.Numerator / rate.Denominator;
+
+                return Math.Abs(fps - CaptureFrameRate);
+            })
+            .FirstOrDefault();
+        }
 
 
 
+        private int _processingFrame;
 
+        private const double VideoClockRate = 90000d;   // 视频时钟频率
+        private const double DefaultVideoFps = 30d;     // 默认帧率
 
-
-
-
-        private SoftwareBitmap _backBuffer;
-        private DateTime _lastFrameAt = DateTime.MinValue;
+        private long _lastEncodedFrameTimestamp;        // 编码时间戳
+        private long _lastRawFrameTimestamp;            // 本地时间戳
 
         private async void FrameReader_FrameArrived(MediaFrameReader sender, MediaFrameArrivedEventArgs args)
         {
+            if (Interlocked.Exchange(ref _processingFrame, 1) != 0)
+                return;
+
             using (var mediaFrameReference = sender.TryAcquireLatestFrame())
             {
+                var frameTimestamp = Stopwatch.GetTimestamp();
+
                 var videoMediaFrame = mediaFrameReference?.VideoMediaFrame;
                 var softwareBitmap = videoMediaFrame?.SoftwareBitmap;
 
-                if (softwareBitmap == null && videoMediaFrame != null)
+                try
                 {
-                    var videoFrame = videoMediaFrame.GetVideoFrame();
-                    softwareBitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(videoFrame.Direct3DSurface);
-                }
-
-                if (softwareBitmap != null)
-                {
-                    int width = softwareBitmap.PixelWidth;
-                    int height = softwareBitmap.PixelHeight;
-
-                    if (softwareBitmap.BitmapPixelFormat != BitmapPixelFormat.Nv12)
+                    if (softwareBitmap == null && videoMediaFrame != null)
                     {
-                        softwareBitmap = SoftwareBitmap.Convert(softwareBitmap, BitmapPixelFormat.Nv12, BitmapAlphaMode.Ignore);
+                        var videoFrame = videoMediaFrame.GetVideoFrame();
+                        softwareBitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(videoFrame.Direct3DSurface);
                     }
 
-                    // Swap the processed frame to _backBuffer and dispose of the unused image.
-                    softwareBitmap = Interlocked.Exchange(ref _backBuffer, softwareBitmap);
-
-                    using (BitmapBuffer buffer = _backBuffer.LockBuffer(BitmapBufferAccessMode.Read))
+                    if (softwareBitmap != null)
                     {
-                        using (var reference = buffer.CreateReference())
+                        int width = softwareBitmap.PixelWidth;
+                        int height = softwareBitmap.PixelHeight;
+
+                        if (softwareBitmap.BitmapPixelFormat != BitmapPixelFormat.Nv12)
                         {
-                            unsafe
+                            softwareBitmap = SoftwareBitmap.Convert(softwareBitmap, BitmapPixelFormat.Nv12, BitmapAlphaMode.Ignore);
+                        }
+
+                        using (BitmapBuffer buffer = softwareBitmap.LockBuffer(BitmapBufferAccessMode.Read))
+                        {
+                            using (var reference = buffer.CreateReference())
                             {
-                                byte* dataInBytes;
-                                uint capacity;
-                                reference.As<IMemoryBufferByteAccess>().GetBuffer(out dataInBytes, out capacity);
-                                byte[] nv12Buffer = new byte[capacity];
-                                Marshal.Copy((IntPtr)dataInBytes, nv12Buffer, 0, (int)capacity);
+                                byte[] nv12Buffer;
+
+                                unsafe
+                                {
+                                    reference.As<IMemoryBufferByteAccess>().GetBuffer(out byte* dataInBytes, out uint capacity);
+                                    nv12Buffer = new byte[capacity];
+                                    Marshal.Copy((IntPtr)dataInBytes, nv12Buffer, 0, (int)capacity);
+                                }
 
                                 var i420 = PixelConverter.NV12toI420(nv12Buffer, width, height);
 
-                                if (OnVideoSourceEncodedSample != null && _videoEncoder != null && !_formatManager.SelectedFormat.IsEmpty())
+                                var task1 = Task.Run(() =>
                                 {
-                                    lock (_videoEncoder)
+                                    if (OnVideoSourceRawSample != null)
                                     {
-                                        var encodedBuffer = _videoEncoder?.EncodeVideo(width, height, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
-                                        if (encodedBuffer != null)
+                                        uint durationRtpUnits = 0;
+
+                                        if (_lastRawFrameTimestamp != 0)
                                         {
-                                            uint durationRtpUnits = 90000 / 30;
-                                            OnVideoSourceEncodedSample?.Invoke(durationRtpUnits, encodedBuffer);
+                                            var elapsed = Stopwatch.GetElapsedTime(_lastRawFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                            durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
+                                        }
+                                        else
+                                        {
+                                            durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                        }
+
+                                        _lastRawFrameTimestamp = frameTimestamp;
+
+                                        OnVideoSourceRawSample?.Invoke(durationRtpUnits, width, height, i420, VideoPixelFormatsEnum.I420);
+                                    }
+                                });
+
+                                var task2 = Task.Run(() =>
+                                {
+                                    if (OnVideoSourceEncodedSample != null && _videoEncoder != null && !_formatManager.SelectedFormat.IsEmpty())
+                                    {
+                                        //lock (_videoEncoder)
+                                        {
+                                            var encodedBuffer = _videoEncoder?.EncodeVideo(width, height, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
+                                            if (encodedBuffer != null)
+                                            {
+                                                uint durationRtpUnits = 0;
+
+                                                if (_lastEncodedFrameTimestamp != 0)
+                                                {
+                                                    var elapsed = Stopwatch.GetElapsedTime(_lastEncodedFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                                    durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
+                                                }
+                                                else
+                                                {
+                                                    durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                                }
+
+                                                _lastEncodedFrameTimestamp = frameTimestamp;
+
+                                                OnVideoSourceEncodedSample?.Invoke(durationRtpUnits, encodedBuffer);
+                                            }
                                         }
                                     }
-                                }
+                                });
 
-                                if (OnVideoSourceRawSample != null)
-                                {
-                                    uint frameSpacing = 0;
-                                    if (_lastFrameAt != DateTime.MinValue)
-                                    {
-                                        frameSpacing = Convert.ToUInt32(DateTime.Now.Subtract(_lastFrameAt).TotalMilliseconds);
-                                    }
-
-                                    OnVideoSourceRawSample?.Invoke(frameSpacing, width, height, i420, VideoPixelFormatsEnum.I420);
-                                }
+                                await Task.WhenAll(task1, task2);
                             }
                         }
                     }
-
-                    _backBuffer?.Dispose();
-                    softwareBitmap?.Dispose();
                 }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"视频帧处理异常：{ex}");
+                }
+                finally
+                {
+                    softwareBitmap?.Dispose();
 
-                _lastFrameAt = DateTime.Now;
+                    Volatile.Write(ref _processingFrame, 0);
+                }
             }
+
+
         }
 
     }

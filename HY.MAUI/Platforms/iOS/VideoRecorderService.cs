@@ -9,6 +9,7 @@ using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -68,7 +69,13 @@ namespace HY.MAUI.Platforms.iOS
         {
             if (IsStarting)
             {
-                var decodedFrames = _videoEncoder.DecodeVideo(payload, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec) ?? [];
+                IEnumerable<VideoSample> decodedFrames;
+
+                //lock (_videoEncoder)
+                {
+                    decodedFrames = _videoEncoder.DecodeVideo(payload, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec) ?? [];
+                }
+
                 foreach (var decodedFrame in decodedFrames)
                 {
                     OnVideoSinkDecodedSample(decodedFrame.Sample, decodedFrame.Width, decodedFrame.Height, VideoPixelFormatsEnum.Bgr);
@@ -251,87 +258,126 @@ namespace HY.MAUI.Platforms.iOS
             }
 
 
-            private DateTime _lastFrameAt = DateTime.MinValue;
 
-            public override void DidOutputSampleBuffer(AVCaptureOutput output, CMSampleBuffer sampleBuffer, AVCaptureConnection connection)
+            private int _processingFrame;
+
+            private const double VideoClockRate = 90000d;   // 视频时钟频率
+            private const double DefaultVideoFps = 30d;     // 默认帧率
+
+            private long _lastEncodedFrameTimestamp;        // 编码时间戳
+            private long _lastRawFrameTimestamp;            // 本地时间戳
+
+            public async override void DidOutputSampleBuffer(AVCaptureOutput output, CMSampleBuffer sampleBuffer, AVCaptureConnection connection)
             {
+                if (Interlocked.Exchange(ref _processingFrame, 1) != 0)
+                    return;
+
                 using (output)
                 using (connection)
-
                 using (sampleBuffer)
                 {
+                    var frameTimestamp = Stopwatch.GetTimestamp();
+
+                    using var imageBuffer = sampleBuffer.GetImageBuffer();
+
+                    if (imageBuffer is not CVPixelBuffer pixelBuffer) return;
+
+                    int width = (int)pixelBuffer.Width;
+                    int height = (int)pixelBuffer.Height;
+                    int bytesPerRow = (int)pixelBuffer.BytesPerRow;
+
+                    pixelBuffer.Lock(CVPixelBufferLock.ReadOnly);
+
                     try
                     {
-                        using var imageBuffer = sampleBuffer.GetImageBuffer();
+                        var bgra = new byte[width * height * 4];
 
-                        if (imageBuffer is not CVPixelBuffer pixelBuffer) return;
+                        var baseAddress = pixelBuffer.BaseAddress;
 
-                        int width = (int)pixelBuffer.Width;
-                        int height = (int)pixelBuffer.Height;
-                        int bytesPerRow = (int)pixelBuffer.BytesPerRow;
-
-                        pixelBuffer.Lock(CVPixelBufferLock.ReadOnly);
-
-                        try
+                        // 如果没有 padding，可以直接复制
+                        if (bytesPerRow == width * 4)
                         {
-                            var bgra = new byte[width * height * 4];
-
-                            var baseAddress = pixelBuffer.BaseAddress;
-
-                            // 如果没有 padding，可以直接复制
-                            if (bytesPerRow == width * 4)
+                            Marshal.Copy(baseAddress, bgra, 0, bgra.Length);
+                        }
+                        else
+                        {
+                            // 有 stride 时逐行复制
+                            for (int y = 0; y < height; y++)
                             {
-                                Marshal.Copy(baseAddress, bgra, 0, bgra.Length);
+                                Marshal.Copy(IntPtr.Add(baseAddress, y * bytesPerRow), bgra, y * width * 4, width * 4);
                             }
-                            else
+                        }
+
+                        // BGRA -> I420
+                        var i420 = PixelConverter.BGRAtoI420(bgra, width, height, width * 4);
+
+                        var task1 = Task.Run(() =>
+                        {
+                            if (OnVideoSourceRawSample != null)
                             {
-                                // 有 stride 时逐行复制
-                                for (int y = 0; y < height; y++)
+                                uint durationRtpUnits = 0;
+
+                                if (_lastRawFrameTimestamp != 0)
                                 {
-                                    Marshal.Copy(IntPtr.Add(baseAddress, y * bytesPerRow), bgra, y * width * 4, width * 4);
+                                    var elapsed = Stopwatch.GetElapsedTime(_lastRawFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                    durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
                                 }
+                                else
+                                {
+                                    durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                }
+
+                                _lastRawFrameTimestamp = frameTimestamp;
+
+                                OnVideoSourceRawSample?.Invoke(durationRtpUnits, width, height, i420, VideoPixelFormatsEnum.I420);
                             }
+                        });
 
-                            // BGRA -> I420
-                            var i420 = PixelConverter.BGRAtoI420(bgra, width, height, width * 4);
-
+                        var task2 = Task.Run(() =>
+                        {
                             if (OnVideoSourceEncodedSample != null && _videoEncoder != null && !_formatManager.SelectedFormat.IsEmpty())
                             {
-                                lock (_videoEncoder)
+                                //lock (_videoEncoder)
                                 {
-                                    var encodedBuffer = _videoEncoder.EncodeVideo(width, height, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
+                                    var encodedBuffer = _videoEncoder?.EncodeVideo(width, height, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
                                     if (encodedBuffer != null)
                                     {
-                                        uint durationRtpUnits = 90000 / 30;
+                                        uint durationRtpUnits = 0;
+
+                                        if (_lastEncodedFrameTimestamp != 0)
+                                        {
+                                            var elapsed = Stopwatch.GetElapsedTime(_lastEncodedFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                            durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
+                                        }
+                                        else
+                                        {
+                                            durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                        }
+
+                                        _lastEncodedFrameTimestamp = frameTimestamp;
 
                                         OnVideoSourceEncodedSample?.Invoke(durationRtpUnits, encodedBuffer);
                                     }
                                 }
                             }
+                        });
 
-                            if (OnVideoSourceRawSample != null)
-                            {
-                                uint frameSpacing = 0;
-                                if (_lastFrameAt != DateTime.MinValue)
-                                {
-                                    frameSpacing = Convert.ToUInt32(DateTime.Now.Subtract(_lastFrameAt).TotalMilliseconds);
-                                }
-
-                                OnVideoSourceRawSample.Invoke(frameSpacing, width, height, i420, VideoPixelFormatsEnum.I420);
-                            }
-                        }
-                        finally
-                        {
-                            pixelBuffer.Unlock(CVPixelBufferLock.ReadOnly);
-                        }
+                        await Task.WhenAll(task1, task2);
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine(ex);
+                        System.Diagnostics.Debug.WriteLine($"视频帧处理异常：{ex}");
+                    }
+                    finally
+                    {
+                        pixelBuffer.Unlock(CVPixelBufferLock.ReadOnly);
+
+                        Volatile.Write(ref _processingFrame, 0);
                     }
                 }
 
-                _lastFrameAt = DateTime.Now;
             }
         }
 

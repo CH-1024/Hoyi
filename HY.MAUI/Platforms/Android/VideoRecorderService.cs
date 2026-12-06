@@ -16,6 +16,7 @@ using SIPSorcery.Media;
 using SIPSorceryMedia.Abstractions;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Runtime.Versioning;
@@ -28,6 +29,7 @@ using static Android.Provider.MediaStore;
 using static AndroidX.Media3.Container.ObuParser;
 using Exception = Java.Lang.Exception;
 using Executors = Java.Util.Concurrent.Executors;
+using Math = System.Math;
 using Size = Android.Util.Size;
 
 namespace HY.MAUI.Platforms.Android
@@ -216,25 +218,37 @@ namespace HY.MAUI.Platforms.Android
             }
 
 
-            DateTime _lastFrameAt = DateTime.MinValue;
 
-            public void Analyze(IImageProxy imageProxy)
+            private int _processingFrame;
+
+            private const double VideoClockRate = 90000d;   // 视频时钟频率
+            private const double DefaultVideoFps = 30d;     // 默认帧率
+
+            private long _lastEncodedFrameTimestamp;        // 编码时间戳
+            private long _lastRawFrameTimestamp;            // 本地时间戳
+
+            public async void Analyze(IImageProxy imageProxy)
             {
+                if (Interlocked.Exchange(ref _processingFrame, 1) != 0)
+                    return;
+
                 using (imageProxy)
                 {
                     try
                     {
+                        var frameTimestamp = Stopwatch.GetTimestamp();
+
                         var rotation = imageProxy.ImageInfo.RotationDegrees; // 获取设备方向
 
                         using var bitmap = imageProxy.ToBitmap();
                         using var newBitmap = ApplyRotation(bitmap, rotation);
 
-                        var w = newBitmap.Width;
-                        var h = newBitmap.Height;
+                        var width = newBitmap.Width;
+                        var height = newBitmap.Height;
 
                         // 确保 Bitmap 是 RGBA8888
                         // RGBA8888 = 4 bytes / pixel
-                        var rgba = new byte[w * h * 4];
+                        var rgba = new byte[width * height * 4];
 
                         using (var buffer = ByteBuffer.Allocate(rgba.Length))
                         {
@@ -248,44 +262,75 @@ namespace HY.MAUI.Platforms.Android
                         }
 
                         // RGBA -> I420
-                        var i420 = PixelConverter.RGBAtoI420(rgba, w, h, w * 4);
+                        var i420 = PixelConverter.RGBAtoI420(rgba, width, height, width * 4);
 
-                        if (OnVideoSourceEncodedSample != null && _videoEncoder != null && !_formatManager.SelectedFormat.IsEmpty())
+                        var task1 = Task.Run(() =>
                         {
-                            lock (_videoEncoder)
+                            if (OnVideoSourceRawSample != null)
                             {
-                                var encodedBuffer = _videoEncoder?.EncodeVideo(w, h, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
-                                if (encodedBuffer != null)
+                                uint durationRtpUnits = 0;
+
+                                if (_lastRawFrameTimestamp != 0)
                                 {
-                                    uint durationRtpUnits = 90000 / 30;
-                                    OnVideoSourceEncodedSample?.Invoke(durationRtpUnits, encodedBuffer);
+                                    var elapsed = Stopwatch.GetElapsedTime(_lastRawFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                    durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
+                                }
+                                else
+                                {
+                                    durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                }
+
+                                _lastRawFrameTimestamp = frameTimestamp;
+
+                                OnVideoSourceRawSample?.Invoke(durationRtpUnits, width, height, i420, VideoPixelFormatsEnum.I420);
+                            }
+                        });
+
+                        var task2 = Task.Run(() =>
+                        {
+                            if (OnVideoSourceEncodedSample != null && _videoEncoder != null && !_formatManager.SelectedFormat.IsEmpty())
+                            {
+                                //lock (_videoEncoder)
+                                {
+                                    var encodedBuffer = _videoEncoder?.EncodeVideo(width, height, i420, VideoPixelFormatsEnum.I420, _formatManager.SelectedFormat.Codec);
+                                    if (encodedBuffer != null)
+                                    {
+                                        uint durationRtpUnits = 0;
+
+                                        if (_lastEncodedFrameTimestamp != 0)
+                                        {
+                                            var elapsed = Stopwatch.GetElapsedTime(_lastEncodedFrameTimestamp, frameTimestamp).TotalSeconds;
+
+                                            durationRtpUnits = (uint)Math.Clamp(Math.Round(elapsed * VideoClockRate), 1d, (double)uint.MaxValue);
+                                        }
+                                        else
+                                        {
+                                            durationRtpUnits = (uint)(VideoClockRate / DefaultVideoFps);
+                                        }
+
+                                        _lastEncodedFrameTimestamp = frameTimestamp;
+
+                                        OnVideoSourceEncodedSample?.Invoke(durationRtpUnits, encodedBuffer);
+                                    }
                                 }
                             }
-                        }
+                        });
 
-                        if (OnVideoSourceRawSample != null)
-                        {
-                            uint frameSpacing = 0;
-                            if (_lastFrameAt != DateTime.MinValue)
-                            {
-                                frameSpacing = Convert.ToUInt32(DateTime.Now.Subtract(_lastFrameAt).TotalMilliseconds);
-                            }
-
-                            OnVideoSourceRawSample?.Invoke(frameSpacing, w, h, i420, VideoPixelFormatsEnum.I420);
-                        }
+                        await Task.WhenAll(task1, task2);
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine(ex);
+                        System.Diagnostics.Debug.WriteLine($"视频帧处理异常：{ex}");
                     }
                     finally
                     {
                         // 必须关闭以释放资源
                         imageProxy.Close();
+
+                        Volatile.Write(ref _processingFrame, 0);
                     }
                 }
-
-                _lastFrameAt = DateTime.Now;
             }
 
             private Bitmap ApplyRotation(Bitmap sourceBitmap, int rotationDegrees)
